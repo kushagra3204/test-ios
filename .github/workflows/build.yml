@@ -1,0 +1,83 @@
+name: Build, screenshot and IPA
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec ci/project.yml
+
+      - name: Pick an iPhone simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r '
+            [.devices[][] | select(.name | test("^iPhone (1[5-9]|[2-9][0-9])$"))][0].udid // empty')
+          if [ -z "$UDID" ]; then
+            UDID=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          fi
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+          echo "Using simulator $UDID"
+
+      - name: Build for simulator
+        run: |
+          xcodebuild -project ci/VodacomAppointment.xcodeproj \
+            -scheme VodacomAppointment \
+            -destination "id=$SIM_UDID" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Run app and take screenshot
+        run: |
+          mkdir -p screenshots
+          xcrun simctl boot "$SIM_UDID" || true
+          xcrun simctl bootstatus "$SIM_UDID" -b
+          xcrun simctl status_bar "$SIM_UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+          APP=build/Build/Products/Debug-iphonesimulator/VodacomAppointment.app
+          xcrun simctl install "$SIM_UDID" "$APP"
+          xcrun simctl launch "$SIM_UDID" com.vodacom.appointment
+          sleep 6
+          xcrun simctl io "$SIM_UDID" screenshot screenshots/appointment-detail.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot
+          path: screenshots/appointment-detail.png
+          if-no-files-found: ignore
+
+      - name: Build unsigned IPA
+        run: |
+          xcodebuild -project ci/VodacomAppointment.xcodeproj \
+            -scheme VodacomAppointment \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          mkdir -p ipa/Payload
+          cp -R build-device/Build/Products/Release-iphoneos/VodacomAppointment.app ipa/Payload/
+          (cd ipa && zip -qr VodacomAppointment-unsigned.ipa Payload)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa-unsigned
+          path: ipa/VodacomAppointment-unsigned.ipa
+
+      - name: Run unit tests
+        run: |
+          xcodebuild -project ci/VodacomAppointment.xcodeproj \
+            -scheme VodacomAppointment \
+            -destination "id=$SIM_UDID" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            test

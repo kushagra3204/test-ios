@@ -1,0 +1,54 @@
+name: VodacomAppointment
+
+options:
+  bundleIdPrefix: com.vodacom
+  deploymentTarget:
+    iOS: "16.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+# CI-only project: wraps the Swift package sources in a real iOS app target so
+# xcodebuild can build for the simulator/device. Paths are relative to this file.
+targets:
+  VodacomAppointment:
+    type: application
+    platform: iOS
+    sources:
+      - path: ../Sources/VodacomAppointment
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Appointments
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIUserInterfaceStyle: Light
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vodacom.appointment
+        TARGETED_DEVICE_FAMILY: "1"
+
+  VodacomAppointmentTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ../Tests/VodacomAppointmentTests
+    dependencies:
+      - target: VodacomAppointment
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vodacom.appointment.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  VodacomAppointment:
+    build:
+      targets:
+        VodacomAppointment: all
+    test:
+      targets:
+        - VodacomAppointmentTests
